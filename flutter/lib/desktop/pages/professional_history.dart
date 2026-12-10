@@ -10,14 +10,17 @@ Future<Directory> _historyDirectory() async {
       '${appDirectory.path}${Platform.pathSeparator}mydesk-history');
 }
 
-Future<void> recordApprovedConnection(String peerId) async {
+Future<void> recordProfessionalConnection(String peerId,
+    {required bool incoming}) async {
   final time = DateTime.now().toUtc();
   final directory = await _historyDirectory();
   await directory.create(recursive: true);
-  final file = File('${directory.path}${Platform.pathSeparator}incoming.jsonl');
+  final file =
+      File('${directory.path}${Platform.pathSeparator}connections.jsonl');
   await file.writeAsString(
       '${jsonEncode({
             'peer': peerId,
+            'direction': incoming ? 'Incoming' : 'Outgoing',
             'time': time.toIso8601String(),
           })}\n',
       mode: FileMode.append,
@@ -26,7 +29,8 @@ Future<void> recordApprovedConnection(String peerId) async {
 
 Future<List<Map<String, dynamic>>> _loadHistory() async {
   final directory = await _historyDirectory();
-  final file = File('${directory.path}${Platform.pathSeparator}incoming.jsonl');
+  final file =
+      File('${directory.path}${Platform.pathSeparator}connections.jsonl');
   if (!await file.exists()) return [];
   final entries = <Map<String, dynamic>>[];
   await for (final line in file
@@ -48,7 +52,7 @@ Future<void> showProfessionalHistory(BuildContext context) async {
   await showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Approved incoming connections'),
+      title: const Text('Connection history'),
       content: SizedBox(
         width: 420,
         height: 320,
@@ -59,15 +63,14 @@ Future<void> showProfessionalHistory(BuildContext context) async {
             if (!snapshot.hasData)
               return const Center(child: CircularProgressIndicator());
             final entries = snapshot.data!;
-            if (entries.isEmpty)
-              return const Text('No approved incoming connections.');
+            if (entries.isEmpty) return const Text('No connections recorded.');
             return ListView.builder(
               itemCount: entries.length,
               itemBuilder: (context, index) {
                 final entry = entries[index];
                 return ListTile(
                   title: Text(entry['peer'].toString()),
-                  subtitle: Text(entry['time'].toString()),
+                  subtitle: Text("${entry['direction']} · ${entry['time']}"),
                 );
               },
             );

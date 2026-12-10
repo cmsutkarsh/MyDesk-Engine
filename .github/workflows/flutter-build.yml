@@ -660,6 +660,16 @@ jobs:
         shell: pwsh
         run: |
           Move-Item ./SignOutput/rustdesk-${{ env.VERSION }}-x86_64.msi ./SignOutput/MyDesk-Professional-1.0.0-x64.msi
+          $installer = (Resolve-Path ./SignOutput/MyDesk-Professional-1.0.0-x64.msi).Path
+          $target = Join-Path $env:RUNNER_TEMP 'mydesk-installer-smoke'
+          $smoke = Start-Process msiexec.exe -ArgumentList "/a `"$installer`" /qn TARGETDIR=`"$target`"" -Wait -PassThru
+          if ($smoke.ExitCode -ne 0) { throw "MSI extraction failed: $($smoke.ExitCode)" }
+          if (-not (Get-ChildItem -Path $target -Filter MyDesk.exe -Recurse)) {
+            throw 'The installer did not extract MyDesk.exe'
+          }
+          if (-not (Get-ChildItem -Path $target -Filter LICENCE -Recurse)) {
+            throw 'The installer did not extract the upstream license'
+          }
           git archive --format=zip --output=SignOutput/MyDesk-Professional-source.zip HEAD
           git -C libs/hbb_common archive --format=zip --prefix=libs/hbb_common/ --output=../../SignOutput/hbb_common-source.zip HEAD
           $hash = (Get-FileHash ./SignOutput/MyDesk-Professional-1.0.0-x64.msi).Hash.ToLowerInvariant()

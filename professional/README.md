@@ -10,7 +10,7 @@ Subscriptions are administrator-managed expiration dates. The first eligible des
 
 ## Current verification scope
 
-The desktop workspace and its session windows require account eligibility. The client rechecks the license every minute and closes outgoing session windows when eligibility is lost. Native entry points outside the Flutter session manager and server-side licensing enforcement for remote peers are outstanding. The Windows engineering build requires host-side approval for new inbound authorizations. Local connection history records approved incoming events from the connection manager. Live Firebase and multi-host Windows verification are required before production distribution.
+The desktop workspace and its session windows require account eligibility. The client rechecks the license every minute and closes outgoing session windows when eligibility is lost. Native entry points outside the Flutter session manager and server-side licensing enforcement for remote peers are outstanding. The Windows engineering build requires host-side approval for new inbound authorizations. Local connection history records approved incoming events and outgoing sessions that reach the peer handshake. Live Firebase and multi-host Windows verification are required before production distribution.
 
 
 For backend tests, run `npm ci` and `npm test` in `professional/functions`. To include the Firestore tests, point `FIRESTORE_EMULATOR_HOST` at a local emulator running `professional/firestore.rules` and set `GCLOUD_PROJECT` to its demo project.

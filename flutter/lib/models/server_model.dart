@@ -542,7 +542,7 @@ class ServerModel with ChangeNotifier {
       final client = Client.fromJson(jsonDecode(evt["client"]));
       if (client.authorized) {
         if (const bool.fromEnvironment('MYDESK_PROFESSIONAL')) {
-          unawaited(recordApprovedConnection(client.peerId).catchError(
+          unawaited(recordProfessionalConnection(client.peerId, incoming: true).catchError(
             (Object error) => debugPrint('Unable to write MyDesk connection history.'),
           ));
         }
