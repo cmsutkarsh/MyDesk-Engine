@@ -159,12 +159,16 @@ jobs:
             rustdesk.sbom.json
 
   generate-bridge:
+    permissions:
+      contents: read
     needs: [validate-update-metadata-keys]
     uses: ./.github/workflows/bridge.yml
     with:
       use-cache: ${{ !inputs.upload-artifact }}
 
   build-RustDeskTempTopMostWindow:
+    permissions:
+      contents: read
     needs: [validate-update-metadata-keys]
     uses: ./.github/workflows/third-party-RustDeskTempTopMostWindow.yml
     strategy:
