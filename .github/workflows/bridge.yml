@@ -5,6 +5,9 @@ name: Build flutter-rust-bridge
 on:
   workflow_call:
     inputs:
+      windows-x64-only:
+        type: boolean
+        default: false
       # false for builds that publish: see the note above `jobs:` in flutter-build.yml.
       use-cache:
         type: boolean
@@ -21,6 +24,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        exclude:
+          - job:
+              artifact-name: bridge-artifact-flutter-3.44
+            windows-x64-only: true
+        windows-x64-only: ["${{ inputs.windows-x64-only }}"]
         job:
           # Default bridge for every platform still on Flutter 3.24.5 (generated with 3.22.3).
           # Changing its flutter-version needs .github/patches/flutter_3.22_bridge_pubspec.lock.diff

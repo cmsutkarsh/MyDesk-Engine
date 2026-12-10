@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -31,17 +32,29 @@ class _ProfessionalAccountState extends State<ProfessionalAccount> {
   bool _licensed = false;
   bool _admin = false;
   bool _busy = false;
+  Timer? _licenseTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _licenseTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (_licensed && !_busy && mounted) {
+        unawaited(_run(() => _check(claim: false)));
+      }
+    });
+  }
 
   @override
   void dispose() {
+    _licenseTimer?.cancel();
     _email.dispose();
     _password.dispose();
     _client.close();
     super.dispose();
   }
 
-  Future<Map<String, dynamic>> _post(
-      Uri uri, Map<String, dynamic> data, {String? token}) async {
+  Future<Map<String, dynamic>> _post(Uri uri, Map<String, dynamic> data,
+      {String? token}) async {
     final response = await _client
         .post(uri,
             headers: {
@@ -60,8 +73,7 @@ class _ProfessionalAccountState extends State<ProfessionalAccount> {
     return json;
   }
 
-  Future<Map<String, dynamic>> _auth(
-      String name, Map<String, dynamic> data) {
+  Future<Map<String, dynamic>> _auth(String name, Map<String, dynamic> data) {
     if (_apiKey.isEmpty) throw StateError('Firebase configuration is missing.');
     return _post(
       Uri.https('identitytoolkit.googleapis.com', '/v1/accounts:$name',
@@ -105,12 +117,13 @@ class _ProfessionalAccountState extends State<ProfessionalAccount> {
     if (!mounted) return;
     _password.clear();
     final token = result['idToken'] as String;
-    final claims = jsonDecode(utf8.decode(
-        base64Url.decode(base64Url.normalize(token.split('.')[1]))))
+    final claims = jsonDecode(utf8
+            .decode(base64Url.decode(base64Url.normalize(token.split('.')[1]))))
         as Map<String, dynamic>;
     if (claims['email_verified'] != true) {
       if (register) {
-        await _auth('sendOobCode', {'requestType': 'VERIFY_EMAIL', 'idToken': token});
+        await _auth(
+            'sendOobCode', {'requestType': 'VERIFY_EMAIL', 'idToken': token});
       }
       _message = register
           ? 'Check your email for a verification link, then sign in.'
@@ -127,22 +140,37 @@ class _ProfessionalAccountState extends State<ProfessionalAccount> {
     }
   }
 
-  Future<void> _check() async {
-    _licensed = false;
+  Future<void> _check({bool claim = true}) async {
+    if (claim) _licensed = false;
+    try {
+      await _validateDevice(claim);
+    } catch (_) {
+      _licensed = false;
+      rethrow;
+    }
+  }
+
+  Future<void> _validateDevice(bool claim) async {
     _account = await _call('registerAccount', {});
-    if (!mounted || _account?['status'] != 'approved') return;
+    if (!mounted || _account?['status'] != 'approved') {
+      _licensed = false;
+      return;
+    }
     const key = 'mydesk-professional-device-token';
     var token = bind.getLocalFlutterOption(k: key);
     if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(token)) {
+      if (!claim) throw StateError('Register this device again.');
       final random = Random.secure();
-      token = List.generate(32, (_) => random.nextInt(256).toRadixString(16)
-          .padLeft(2, '0')).join();
+      token = List.generate(
+              32, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'))
+          .join();
       await bind.setLocalFlutterOption(k: key, v: token);
       if (bind.getLocalFlutterOption(k: key) != token) {
         throw StateError('Unable to save this installation’s device token.');
       }
     }
-    _account = await _call('checkDevice', {'deviceToken': token});
+    _account =
+        await _call('checkDevice', {'deviceToken': token, 'claim': claim});
     _licensed = true;
   }
 
@@ -197,33 +225,36 @@ class _ProfessionalAccountState extends State<ProfessionalAccount> {
             trailing: _token == null
                 ? null
                 : Row(mainAxisSize: MainAxisSize.min, children: [
-                  if (_licensed)
-                    IconButton(
-                      tooltip: 'Connection history',
-                      onPressed: () => showProfessionalHistory(context),
-                      icon: const Icon(Icons.history),
+                    if (_licensed)
+                      IconButton(
+                        tooltip: 'Connection history',
+                        onPressed: () => showProfessionalHistory(context),
+                        icon: const Icon(Icons.history),
+                      ),
+                    TextButton(
+                      onPressed: _busy
+                          ? null
+                          : () => setState(() {
+                                _token = null;
+                                _account = null;
+                                _licensed = false;
+                                _admin = false;
+                                _users.clear();
+                                _next = null;
+                                _message = null;
+                              }),
+                      child: const Text('Sign out'),
                     ),
-                  TextButton(
-                    onPressed: _busy ? null : () => setState(() {
-                      _token = null;
-                      _account = null;
-                      _licensed = false;
-                      _admin = false;
-                      _users.clear();
-                      _next = null;
-                      _message = null;
-                    }),
-                    child: const Text('Sign out'),
-                  ),
-                ]),
+                  ]),
           ),
         ),
         if (_busy) const LinearProgressIndicator(),
         if (_message != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Text(_message!, style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurface)),
+            child: Text(_message!,
+                style:
+                    TextStyle(color: Theme.of(context).colorScheme.onSurface)),
           ),
         Expanded(
           child: _licensed && !_admin
@@ -232,54 +263,78 @@ class _ProfessionalAccountState extends State<ProfessionalAccount> {
                   padding: const EdgeInsets.all(24),
                   children: [
                     if (_token == null) ...[
-                      TextField(controller: _email,
+                      TextField(
+                          controller: _email,
                           keyboardType: TextInputType.emailAddress,
-                          decoration: const InputDecoration(labelText: 'Email')),
-                      TextField(controller: _password, obscureText: true,
-                          decoration: const InputDecoration(labelText: 'Password')),
+                          decoration:
+                              const InputDecoration(labelText: 'Email')),
+                      TextField(
+                          controller: _password,
+                          obscureText: true,
+                          decoration:
+                              const InputDecoration(labelText: 'Password')),
                       const SizedBox(height: 16),
                       FilledButton(
-                        onPressed: _busy ? null : () => _run(() => _signIn(register: false)),
+                        onPressed: _busy
+                            ? null
+                            : () => _run(() => _signIn(register: false)),
                         child: const Text('Sign in'),
                       ),
                       TextButton(
-                        onPressed: _busy ? null : () => _run(() => _signIn(register: true)),
+                        onPressed: _busy
+                            ? null
+                            : () => _run(() => _signIn(register: true)),
                         child: const Text('Create account'),
                       ),
                       TextButton(
-                        onPressed: _busy ? null : () => _run(() async {
-                          await _auth('sendOobCode', {
-                            'requestType': 'PASSWORD_RESET', 'email': _email.text.trim(),
-                          });
-                          _message = 'Check your email for a reset link.';
-                        }),
+                        onPressed: _busy
+                            ? null
+                            : () => _run(() async {
+                                  await _auth('sendOobCode', {
+                                    'requestType': 'PASSWORD_RESET',
+                                    'email': _email.text.trim(),
+                                  });
+                                  _message =
+                                      'Check your email for a reset link.';
+                                }),
                         child: const Text('Reset password'),
                       ),
                     ] else ...[
                       if (_admin) ...[
                         FilledButton(
-                          onPressed: _busy ? null : () => _run(() => _loadUsers()),
+                          onPressed:
+                              _busy ? null : () => _run(() => _loadUsers()),
                           child: const Text('Refresh accounts'),
                         ),
                         for (final user in _users)
                           ListTile(
                             title: Text(user['email'] as String),
-                            subtitle: Text('${user['status']} · ${_expiry(user)}'),
+                            subtitle:
+                                Text('${user['status']} · ${_expiry(user)}'),
                             trailing: PopupMenuButton<String>(
                               enabled: !_busy,
                               onSelected: (action) => _manage(user, action),
                               itemBuilder: (_) => const [
-                                PopupMenuItem(value: 'approve', child: Text('Approve')),
-                                PopupMenuItem(value: 'suspend', child: Text('Suspend')),
-                                PopupMenuItem(value: 'revoke', child: Text('Revoke')),
-                                PopupMenuItem(value: 'resetDevice', child: Text('Reset device')),
-                                PopupMenuItem(value: 'setSubscription', child: Text('Set subscription expiry')),
+                                PopupMenuItem(
+                                    value: 'approve', child: Text('Approve')),
+                                PopupMenuItem(
+                                    value: 'suspend', child: Text('Suspend')),
+                                PopupMenuItem(
+                                    value: 'revoke', child: Text('Revoke')),
+                                PopupMenuItem(
+                                    value: 'resetDevice',
+                                    child: Text('Reset device')),
+                                PopupMenuItem(
+                                    value: 'setSubscription',
+                                    child: Text('Set subscription expiry')),
                               ],
                             ),
                           ),
                         if (_next != null)
                           TextButton(
-                            onPressed: _busy ? null : () => _run(() => _loadUsers(more: true)),
+                            onPressed: _busy
+                                ? null
+                                : () => _run(() => _loadUsers(more: true)),
                             child: const Text('More accounts'),
                           ),
                       ] else

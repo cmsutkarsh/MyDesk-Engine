@@ -6,7 +6,8 @@ import 'package:path_provider/path_provider.dart';
 
 Future<Directory> _historyDirectory() async {
   final appDirectory = await getApplicationSupportDirectory();
-  return Directory('${appDirectory.path}${Platform.pathSeparator}mydesk-history');
+  return Directory(
+      '${appDirectory.path}${Platform.pathSeparator}mydesk-history');
 }
 
 Future<void> recordApprovedConnection(String peerId) async {
@@ -14,10 +15,13 @@ Future<void> recordApprovedConnection(String peerId) async {
   final directory = await _historyDirectory();
   await directory.create(recursive: true);
   final file = File('${directory.path}${Platform.pathSeparator}incoming.jsonl');
-  await file.writeAsString('${jsonEncode({
-    'peer': peerId,
-    'time': time.toIso8601String(),
-  })}\n', mode: FileMode.append, flush: true);
+  await file.writeAsString(
+      '${jsonEncode({
+            'peer': peerId,
+            'time': time.toIso8601String(),
+          })}\n',
+      mode: FileMode.append,
+      flush: true);
 }
 
 Future<List<Map<String, dynamic>>> _loadHistory() async {
@@ -25,8 +29,10 @@ Future<List<Map<String, dynamic>>> _loadHistory() async {
   final file = File('${directory.path}${Platform.pathSeparator}incoming.jsonl');
   if (!await file.exists()) return [];
   final entries = <Map<String, dynamic>>[];
-  await for (final line in file.openRead()
-      .transform(utf8.decoder).transform(const LineSplitter())) {
+  await for (final line in file
+      .openRead()
+      .transform(utf8.decoder)
+      .transform(const LineSplitter())) {
     try {
       final entry = jsonDecode(line);
       if (entry is Map<String, dynamic>) entries.add(entry);
@@ -50,9 +56,11 @@ Future<void> showProfessionalHistory(BuildContext context) async {
           future: _loadHistory(),
           builder: (context, snapshot) {
             if (snapshot.hasError) return const Text('Unable to load history.');
-            if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+            if (!snapshot.hasData)
+              return const Center(child: CircularProgressIndicator());
             final entries = snapshot.data!;
-            if (entries.isEmpty) return const Text('No approved incoming connections.');
+            if (entries.isEmpty)
+              return const Text('No approved incoming connections.');
             return ListView.builder(
               itemCount: entries.length,
               itemBuilder: (context, index) {
@@ -67,7 +75,9 @@ Future<void> showProfessionalHistory(BuildContext context) async {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close')),
+        TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close')),
       ],
     ),
   );

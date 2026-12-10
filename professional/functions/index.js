@@ -47,6 +47,7 @@ exports.registerAccount = onCall(async (request) => {
 exports.checkDevice = onCall(async (request) => {
   const uid = identity(request);
   const digest = deviceDigest(request.data?.deviceToken);
+  const claim = request.data?.claim === true;
   if (!digest) throw new HttpsError('invalid-argument', 'Invalid device token');
   const ref = accounts.doc(uid);
   return db.runTransaction(async (tx) => {
@@ -57,6 +58,7 @@ exports.checkDevice = onCall(async (request) => {
       throw new HttpsError('permission-denied', 'This license is registered to another device');
     }
     if (!account.deviceHash) {
+      if (!claim) throw new HttpsError('permission-denied', 'Register this device again');
       tx.update(ref, { deviceHash: digest, deviceRegisteredAt: FieldValue.serverTimestamp() });
     }
     return { ...publicAccount(uid, account), deviceRegistered: true };
