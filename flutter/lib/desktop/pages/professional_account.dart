@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
+import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:http/http.dart' as http;
 
 import 'professional_history.dart';
@@ -25,6 +26,8 @@ class _ProfessionalAccountState extends State<ProfessionalAccount> {
   final _password = TextEditingController();
   final _client = http.Client();
   String? _token;
+  String? _refreshToken;
+  DateTime? _tokenExpires;
   String? _message;
   Map<String, dynamic>? _account;
   final _users = <Map<String, dynamic>>[];
@@ -47,6 +50,7 @@ class _ProfessionalAccountState extends State<ProfessionalAccount> {
   @override
   void dispose() {
     _licenseTimer?.cancel();
+    RustDeskMultiWindowManager.instance.professionalSessionAllowed = false;
     _email.dispose();
     _password.dispose();
     _client.close();
@@ -84,12 +88,33 @@ class _ProfessionalAccountState extends State<ProfessionalAccount> {
 
   Future<Map<String, dynamic>> _call(
       String name, Map<String, dynamic> data) async {
+    await _refreshIfNeeded();
     final response = await _post(
       Uri.https('us-central1-mydesk-remote.cloudfunctions.net', '/$name'),
       {'data': data},
       token: _token,
     );
     return response['result'] as Map<String, dynamic>;
+  }
+
+  Future<void> _refreshIfNeeded() async {
+    if (_tokenExpires?.isAfter(DateTime.now()) == true) return;
+    final refreshToken = _refreshToken;
+    if (refreshToken == null) throw StateError('Sign in again.');
+    final response = await _client.post(
+      Uri.https('securetoken.googleapis.com', '/v1/token', {'key': _apiKey}),
+      body: {'grant_type': 'refresh_token', 'refresh_token': refreshToken},
+    ).timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) throw StateError('Sign in again.');
+    final result = jsonDecode(response.body) as Map<String, dynamic>;
+    _token = result['id_token'] as String;
+    _refreshToken = result['refresh_token'] as String;
+    _setTokenExpiry(result['expires_in'] as String);
+  }
+
+  void _setTokenExpiry(String expiresIn) {
+    _tokenExpires =
+        DateTime.now().add(Duration(seconds: int.parse(expiresIn) - 60));
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -104,7 +129,15 @@ class _ProfessionalAccountState extends State<ProfessionalAccount> {
     } on Exception {
       _message = 'Unable to complete the request. Please try again.';
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        final manager = RustDeskMultiWindowManager.instance;
+        final wasLicensed = manager.professionalSessionAllowed;
+        manager.professionalSessionAllowed = _licensed;
+        if (wasLicensed && !_licensed) {
+          unawaited(manager.closeAllSubWindows());
+        }
+        setState(() => _busy = false);
+      }
     }
   }
 
@@ -131,6 +164,8 @@ class _ProfessionalAccountState extends State<ProfessionalAccount> {
       return;
     }
     _token = token;
+    _refreshToken = result['refreshToken'] as String;
+    _setTokenExpiry(result['expiresIn'] as String);
     _admin = claims['mydeskAdmin'] == true;
     if (_admin) {
       _account = await _call('registerAccount', {});
@@ -234,8 +269,10 @@ class _ProfessionalAccountState extends State<ProfessionalAccount> {
                     TextButton(
                       onPressed: _busy
                           ? null
-                          : () => setState(() {
+                          : () => _run(() async {
                                 _token = null;
+                                _refreshToken = null;
+                                _tokenExpires = null;
                                 _account = null;
                                 _licensed = false;
                                 _admin = false;

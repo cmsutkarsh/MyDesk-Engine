@@ -57,6 +57,12 @@ class RustDeskMultiWindowManager {
 
   static final instance = RustDeskMultiWindowManager._();
 
+  bool professionalSessionAllowed = false;
+
+  bool get _canOpenSession =>
+      !const bool.fromEnvironment('MYDESK_PROFESSIONAL') ||
+      professionalSessionAllowed;
+
   final Set<int> _inactiveWindows = {};
   final Set<int> _activeWindows = {};
   final List<AsyncCallback> _windowActiveCallbacks = List.empty(growable: true);
@@ -232,6 +238,14 @@ class RustDeskMultiWindowManager {
     bool? isSharedPassword,
     String? connToken,
   }) async {
+    if (!_canOpenSession) return MultiWindowCallResult(kInvalidWindowId, null);
+    if (const bool.fromEnvironment('MYDESK_PROFESSIONAL')) {
+      loginMethod = 'request-approval';
+      password = null;
+      switchUuid = null;
+      isSharedPassword = null;
+      connToken = null;
+    }
     var params = {
       "type": type.index,
       "id": remoteId,
@@ -367,6 +381,13 @@ class RustDeskMultiWindowManager {
     bool? forceRelay,
     String? connToken,
   }) async {
+    if (!_canOpenSession) return MultiWindowCallResult(kInvalidWindowId, null);
+    if (const bool.fromEnvironment('MYDESK_PROFESSIONAL')) {
+      loginMethod = 'request-approval';
+      password = null;
+      isSharedPassword = null;
+      connToken = null;
+    }
     // Iterate through terminal windows in reverse order to prioritize
     // the most recently added or used windows, as they are more likely
     // to have an active session.
