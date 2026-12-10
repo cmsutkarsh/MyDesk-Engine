@@ -3,6 +3,9 @@ name: Build the flutter version of the RustDesk
 on:
   workflow_call:
     inputs:
+      mydesk-professional:
+        type: boolean
+        default: false
       upload-artifact:
         type: boolean
         default: true
@@ -118,6 +121,7 @@ jobs:
         run: python res/update/generate_update_metadata.py check-key
 
   generate-sbom:
+    if: ${{ !inputs.mydesk-professional }}
     needs: [validate-update-metadata-keys]
     runs-on: ubuntu-latest
 
@@ -166,6 +170,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        exclude:
+          - job:
+              platform: ARM64
+            professional: true
+        professional: [${{ inputs.mydesk-professional }}]
         job:
           - {
               target: windows-2022,
@@ -189,6 +198,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        exclude:
+          - job:
+              arch: aarch64
+            professional: true
+        professional: [${{ inputs.mydesk-professional }}]
         job:
           # - { target: i686-pc-windows-msvc        , os: windows-2022                  }
           # - { target: x86_64-pc-windows-gnu       , os: windows-2022                  }
@@ -379,6 +393,9 @@ jobs:
         run: echo "SODIUM_LIB_DIR=$VCPKG_ROOT/installed/${{ matrix.job.vcpkg-triplet }}/lib" >> "$GITHUB_ENV"
 
       - name: Build rustdesk
+        env:
+          MYDESK_PROFESSIONAL: ${{ inputs.mydesk-professional }}
+          MYDESK_FIREBASE_API_KEY: ${{ vars.MYDESK_FIREBASE_API_KEY }}
         run: |
           # Windows: build RustDesk
           # --hwcodec is shared by all Windows targets; per-target extras (e.g. --vram) come from the matrix
@@ -542,12 +559,25 @@ jobs:
         if: env.UPLOAD_ARTIFACT == 'true'
         run: |
           pushd ./res/msi
-          python preprocess.py --arp -d ../../rustdesk
+          if ('${{ inputs.mydesk-professional }}' -eq 'true') {
+            Copy-Item -LiteralPath ../../LICENCE -Destination ../../rustdesk/LICENCE
+            Rename-Item ../../rustdesk/rustdesk.exe MyDesk.exe
+            python preprocess.py --arp --version 1.0.0 --app-name MyDesk --manufacturer MyDesk -d ../../rustdesk
+            if ($LASTEXITCODE -ne 0) { throw 'MyDesk MSI preprocessing failed' }
+            git restore Package/License.rtf
+          } else {
+            python preprocess.py --arp -d ../../rustdesk
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'MSI preprocessing failed' }
           nuget restore msi.sln
           $msiPlatform = if ('${{ matrix.job.arch }}' -eq 'aarch64') { 'ARM64' } else { 'x64' }
           msbuild msi.sln -p:Configuration=Release -p:Platform=$msiPlatform /p:TargetVersion=Windows10
+          if ($LASTEXITCODE -ne 0) { throw 'MSI build failed' }
           $msi = Get-ChildItem ./Package/bin/*/Release/en-us/Package.msi | Select-Object -First 1
           mv $msi.FullName ../../SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.msi
+          if ('${{ inputs.mydesk-professional }}' -eq 'true') {
+            Rename-Item ../../rustdesk/MyDesk.exe rustdesk.exe
+          }
           sha256sum ../../SignOutput/rustdesk-*.msi
 
       - name: Build pre-built MSI template
@@ -620,9 +650,31 @@ jobs:
           path: ./SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.msi
           if-no-files-found: error
 
+      - name: Upload MyDesk Professional Windows x64 installer
+        if: inputs.mydesk-professional
+        shell: pwsh
+        run: |
+          Move-Item ./SignOutput/rustdesk-${{ env.VERSION }}-x86_64.msi ./SignOutput/MyDesk-Professional-1.0.0-x64.msi
+          git archive --format=zip --output=SignOutput/MyDesk-Professional-source.zip HEAD
+          git -C libs/hbb_common archive --format=zip --prefix=libs/hbb_common/ --output=../../SignOutput/hbb_common-source.zip HEAD
+          $hash = (Get-FileHash ./SignOutput/MyDesk-Professional-1.0.0-x64.msi).Hash.ToLowerInvariant()
+          Set-Content -Path ./SignOutput/SHA256SUMS.txt -Value "$hash *MyDesk-Professional-1.0.0-x64.msi"
+
+      - name: Store MyDesk Professional build artifacts
+        if: inputs.mydesk-professional
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: mydesk-professional-1.0.0-windows-x64
+          path: |
+            SignOutput/MyDesk-Professional-1.0.0-x64.msi
+            SignOutput/MyDesk-Professional-source.zip
+            SignOutput/hbb_common-source.zip
+            SignOutput/SHA256SUMS.txt
+          if-no-files-found: error
+
       - name: Publish Release
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
-        if: env.UPLOAD_ARTIFACT == 'true' && env.PUBLISH_UPDATE_METADATA != 'true'
+        if: ${{ !inputs.mydesk-professional && env.UPLOAD_ARTIFACT == 'true' && env.PUBLISH_UPDATE_METADATA != 'true' }}
         with:
           prerelease: true
           tag_name: ${{ env.TAG_NAME }}
@@ -632,6 +684,7 @@ jobs:
 
   # The fallback for the flutter version, we use Sciter for 32bit Windows.
   build-for-windows-sciter:
+    if: ${{ !inputs.mydesk-professional }}
     name: ${{ matrix.job.target }} (${{ matrix.job.os }})
     needs: [validate-update-metadata-keys]
     runs-on: ${{ matrix.job.os }}
@@ -858,7 +911,7 @@ jobs:
             ./SignOutput/rustdesk-*.exe
 
   build-rustdesk-ios:
-    if: ${{ inputs.upload-artifact }}
+    if: ${{ !inputs.mydesk-professional && (inputs.upload-artifact) }}
     name: build rustdesk ios ipa
     runs-on: ${{ matrix.job.os }}
     needs: [generate-bridge]
@@ -981,6 +1034,7 @@ jobs:
 
 
   build-for-macOS:
+    if: ${{ !inputs.mydesk-professional }}
     name: ${{ matrix.job.target }}
     runs-on: ${{ matrix.job.os }}
     needs: [generate-bridge]
@@ -1292,7 +1346,7 @@ jobs:
   publish-signed-update-metadata:
     needs: [build-for-windows-flutter, build-for-windows-sciter, build-for-macOS]
     runs-on: ubuntu-22.04
-    if: ${{ inputs.upload-artifact && inputs.publish-update-metadata && github.repository == 'rustdesk/rustdesk' }}
+    if: ${{ !inputs.mydesk-professional && (inputs.upload-artifact && inputs.publish-update-metadata && github.repository == 'rustdesk/rustdesk') }}
     concurrency:
       group: signed-update-${{ inputs.upload-tag }}
       cancel-in-progress: false
@@ -1430,7 +1484,7 @@ jobs:
       - build-for-windows-flutter
       - build-for-windows-sciter
     runs-on: ubuntu-latest
-    if: ${{ inputs.upload-artifact }}
+    if: ${{ !inputs.mydesk-professional && (inputs.upload-artifact) }}
     steps:
       - name: Download artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -1511,6 +1565,7 @@ jobs:
           files: rustdesk-${{ env.VERSION }}-unsigned.tar.gz
 
   build-rustdesk-android:
+    if: ${{ !inputs.mydesk-professional }}
     needs: [generate-bridge]
     name: build rustdesk android apk ${{ matrix.job.target }}
     runs-on: ${{ matrix.job.os }}
@@ -1836,7 +1891,7 @@ jobs:
   build-rustdesk-android-universal:
     needs: [build-rustdesk-android]
     name: build rustdesk android universal apk
-    if: ${{ inputs.upload-artifact }}
+    if: ${{ !inputs.mydesk-professional && (inputs.upload-artifact) }}
     runs-on: ubuntu-24.04
     env:
       reltype: release
@@ -2025,6 +2080,7 @@ jobs:
             signed-apk/rustdesk-${{ env.VERSION }}-universal${{ env.suffix }}.apk
 
   build-rustdesk-linux:
+    if: ${{ !inputs.mydesk-professional }}
     needs: [generate-bridge]
     name: build rustdesk linux ${{ matrix.job.target }}
     runs-on: ${{ matrix.job.on }}
@@ -2513,7 +2569,7 @@ jobs:
   # the drm backend and libdrmtap, off until allow-drm-capture is on.
   # Built only when uploading (nightly, tags), as build-rustdesk-linux builds aarch64.
   build-rustdesk-linux-riscv64:
-    if: ${{ inputs.upload-artifact }}
+    if: ${{ !inputs.mydesk-professional && (inputs.upload-artifact) }}
     needs: [generate-bridge]
     name: build rustdesk linux riscv64
     runs-on: ubuntu-24.04
@@ -2800,7 +2856,7 @@ jobs:
           path: ${{ env.DEB }}
 
   build-rustdesk-linux-sciter:
-    if: ${{ inputs.upload-artifact }}
+    if: ${{ !inputs.mydesk-professional && (inputs.upload-artifact) }}
     needs: [validate-update-metadata-keys]
     runs-on: ${{ matrix.job.on }}
     name: build-rustdesk-linux-sciter ${{ matrix.job.target }}
@@ -3070,7 +3126,7 @@ jobs:
     name: Build appimage ${{ matrix.job.target }}
     needs: [build-rustdesk-linux]
     runs-on: ubuntu-22.04
-    if: ${{ inputs.upload-artifact }}
+    if: ${{ !inputs.mydesk-professional && (inputs.upload-artifact) }}
     strategy:
       fail-fast: false
       matrix:
@@ -3126,7 +3182,7 @@ jobs:
       - build-rustdesk-linux
       - build-rustdesk-linux-sciter
     runs-on: ${{ matrix.job.on }}
-    if: ${{ inputs.upload-artifact }}
+    if: ${{ !inputs.mydesk-professional && (inputs.upload-artifact) }}
     strategy:
       fail-fast: false
       matrix:

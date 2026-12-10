@@ -814,8 +814,18 @@ impl Connection<'_> {
                             conn.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::Click);
                             conn.trusted_device = None;
                             conn.require_2fa.take();
+                            let was_authorized = conn.authorized;
                             if !conn.send_logon_response_and_keep_alive().await {
                                 break;
+                            }
+                            if option_env!("MYDESK_PROFESSIONAL") == Some("true")
+                                && !was_authorized && conn.authorized
+                            {
+                                conn.try_start_cm(
+                                    conn.lr.my_id.clone(),
+                                    conn.lr.my_name.clone(),
+                                    true,
+                                );
                             }
                             if conn.port_forward_socket.is_some() {
                                 break;
@@ -1947,6 +1957,12 @@ impl Connection<'_> {
     async fn send_logon_response_and_keep_alive(&mut self) -> bool {
         if self.authorized {
             return true;
+        }
+        if option_env!("MYDESK_PROFESSIONAL") == Some("true")
+            && self.conn_audit_primary_auth != ConnAuditPrimaryAuth::Click
+        {
+            self.send_login_error_before_close("Local approval required").await;
+            return false;
         }
         if self.require_2fa.is_some() && !self.is_recent_session(true) && !self.from_switch {
             self.require_2fa.as_ref().map(|totp| {
@@ -3185,7 +3201,8 @@ impl Connection<'_> {
                 crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y"
                     && is_logon();
 
-            if (password::approve_mode() == ApproveMode::Click && !allow_logon_screen_password)
+            if option_env!("MYDESK_PROFESSIONAL") == Some("true")
+                || (password::approve_mode() == ApproveMode::Click && !allow_logon_screen_password)
                 || password::approve_mode() == ApproveMode::Both && !password::has_valid_password()
             {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]

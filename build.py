@@ -873,7 +873,14 @@ def build_flutter_windows(version, features, skip_portable_pack):
             print("cargo build failed, please check rust source code.")
             exit(-1)
     os.chdir('flutter')
-    system2('flutter build windows --release')
+    if os.environ.get('MYDESK_PROFESSIONAL') == 'true':
+        key = os.environ.get('MYDESK_FIREBASE_API_KEY', '')
+        if key and not re.fullmatch(r'[A-Za-z0-9_-]+', key):
+            raise ValueError('Invalid Firebase web API key format')
+        system2('flutter build windows --release --dart-define=MYDESK_PROFESSIONAL=true '
+                f'--dart-define=MYDESK_FIREBASE_API_KEY={key}')
+    else:
+        system2('flutter build windows --release')
     os.chdir('..')
     shutil.copy2('target/release/deps/dylib_virtual_display.dll',
                  flutter_build_dir_2)

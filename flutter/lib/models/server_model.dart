@@ -1,3 +1,4 @@
+import 'package:flutter_hbb/desktop/pages/professional_history.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -536,6 +537,11 @@ class ServerModel with ChangeNotifier {
     try {
       final client = Client.fromJson(jsonDecode(evt["client"]));
       if (client.authorized) {
+        if (const bool.fromEnvironment('MYDESK_PROFESSIONAL')) {
+          unawaited(recordApprovedConnection(client.peerId).catchError(
+            (Object error) => debugPrint('Unable to write MyDesk connection history.'),
+          ));
+        }
         parent.target?.dialogManager.dismissByTag(getLoginDialogTag(client.id));
         final index = _clients.indexWhere((c) => c.id == client.id);
         if (index < 0) {
